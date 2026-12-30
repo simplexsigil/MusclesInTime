@@ -90,15 +90,19 @@ def trim_mint_dataframe_v2(
     # Create a grid of target time points
     grid = np.linspace(start=time_window[0], stop=time_window[1], num=target_frame_count)
 
-    # Compute the absolute differences between each grid point and all index values in a vectorized manner
-    abs_diff_matrix = np.abs(filt_df.index.values[:, np.newaxis] - grid)
+    times = filt_df.index.values
+    if times.size and filt_df.index.is_monotonic_increasing and filt_df.index.is_unique:
+        # Compare only the two neighbours of each target, avoiding a frames x
+        # targets distance matrix. On ties argmin would pick the earlier row.
+        right = np.searchsorted(times, grid).clip(max=len(times) - 1)
+        left = (right - 1).clip(min=0)
+        use_left = np.abs(grid - times[left]) <= np.abs(grid - times[right])
+        closest_indices = np.where(use_left, left, right)
+    else:
+        # Preserve first-occurrence semantics for unsorted or repeated times.
+        closest_indices = np.abs(times[:, np.newaxis] - grid).argmin(axis=0)
 
-    # Find the index of the closest time point for each grid point
-    closest_indices = abs_diff_matrix.argmin(axis=0)
-
-    # Select the closest rows based on the indices, ensuring each row is selected only once
-    unique_indices = closest_indices
-    closest_rows = filt_df.iloc[unique_indices]
+    closest_rows = filt_df.iloc[closest_indices]
 
     return closest_rows.values if as_numpy else closest_rows
 
