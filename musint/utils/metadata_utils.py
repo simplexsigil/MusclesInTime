@@ -21,6 +21,8 @@ def concatenate_mint_metadata(
     dataset_path (str): The path to the mint dataset
     """
     output_file = osp.join(dataset_path, "mint_metadata.csv")
+    # Preserve leading zeros before pandas can infer numeric identifiers.
+    id_types = {"subject": str, "sequence": str}
 
     if not osp.exists(output_file) or delete_old:
         df_list = []
@@ -34,7 +36,7 @@ def concatenate_mint_metadata(
                     # Construct the full file path
                     file_path = os.path.join(root, file)
                     # Read the CSV file into a dataframe
-                    df = pd.read_csv(file_path)
+                    df = pd.read_csv(file_path, dtype=id_types)
                     # Append the dataframe to the list
                     df_list.append(df)
 
@@ -50,7 +52,7 @@ def concatenate_mint_metadata(
         df_concat.to_csv(output_file, index=False)
 
     else:
-        df_concat = pd.read_csv(output_file)
+        df_concat = pd.read_csv(output_file, dtype=id_types)
 
         df_concat = convert_types_mint_metadata(df_concat)
 
