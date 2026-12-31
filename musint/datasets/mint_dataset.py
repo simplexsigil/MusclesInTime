@@ -12,7 +12,6 @@ from torch.utils.data import random_split
 
 from musint.utils.dataframe_utils import (
     frame_to_time,
-    time_to_frame,
     trim_mint_dataframe,
     trim_mint_dataframe_v2,
 )
@@ -191,33 +190,14 @@ class MintData:
         """
         Gets all the pairs of indices before and after a gap in the muscle activations
         """
-        # resample index of the muscle activations to fps
-        muscle_activation_index = self.muscle_activations.index
-        muscle_activation_index = np.round(muscle_activation_index * self.fps).astype(int)
-
-        differences = pd.Series(muscle_activation_index).diff()
-
-        normal_difference = 1.01
-        # Get the indices of the differences that are larger than 0.02s
-        gap_indices = muscle_activation_index[differences > normal_difference]
-
-        gap_tuples = []
-        for gap_index in gap_indices:
-            pos2 = gap_index
-            time = frame_to_time(gap_index, self.fps)
-            previous_frame = self.muscle_activations.index.get_loc(frame_to_time(pos2, self.fps)) - 1
-            previous_time = self.muscle_activations.index[previous_frame]
-            if as_frame:
-                gap_tuples.append(
-                    (
-                        time_to_frame(previous_time, target_fps),
-                        time_to_frame(time, target_fps),
-                    )
-                )
-            else:
-                gap_tuples.append((previous_time, time))
-
-        return gap_tuples
+        times = self.muscle_activations.index
+        frames = np.rint(times.to_numpy() * self.fps).astype(int)
+        # Keep row positions so rounded timestamps never need an exact index lookup.
+        before = np.flatnonzero(np.diff(frames) > 1)
+        if as_frame:
+            target = (frames * target_fps / self.fps).astype(int)
+            return [(int(target[i]), int(target[i + 1])) for i in before]
+        return [(times[i], times[i + 1]) for i in before]
 
     def get_humanml3d_source_path(self, data_root: str = "."):
         """
