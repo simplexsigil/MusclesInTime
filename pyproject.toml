@@ -30,4 +30,5 @@ requires-python = ">=3.6"
 Homepage = "https://github.com/simplexsigil/MusclesInTime.git"
 
 [tool.setuptools.packages.find]
-include = ["musint"]
+include = ["musint", "musint.*"]
+namespaces = false
