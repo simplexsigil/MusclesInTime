@@ -454,45 +454,20 @@ def segment_motions(data_root: str, save_dir: str, csv_file: str, data, dataset=
             # get the source path of the HumanML3D sample
             source_path = mint_data.get_humanml3d_source_path(data_root)
 
-            # get gaps and valid indices
-            gaps = mint_data.get_gaps(as_frame=True, target_fps=20)
-            valid_indices = mint_data.get_valid_indices(
-                target_fps=20, as_time=False
+            data = np.load(source_path)
+            fps = 20
+            valid_indices = np.asarray(
+                mint_data.get_valid_indices(target_fps=fps, as_time=False)
             )
 
-            data = np.load(source_path)
-
+            # Frame numbers are absolute, not positions in the sparse index.
+            # Round gap ends like get_valid_indices, then split before each new run.
+            run_starts = np.rint([end * fps for _, end in mint_data.get_gaps()])
+            split_at = np.searchsorted(valid_indices, run_starts)
             segments_list = []
             segments_list_m = []
-
-            # take only the valid indices from the data and save the begin and end of the sequence
-            if not mint_data.has_gap:
-                segments_list = segment_data(
-                    data, valid_indices, segments_list, segments_list_m
-                )
-
-            else:
-                start_frame = valid_indices[0]
-                for i, gap in enumerate(gaps):
-                    segments_list = segment_data(
-                        data,
-                        valid_indices[start_frame : gap[0]],
-                        segments_list,
-                        segments_list_m,
-                    )
-
-                    start_frame = gap[1]
-
-                    # if last gap
-                    if i == len(gaps) - 1:
-                        end_frame = valid_indices[-1]
-                        segments_list = segment_data(
-                            data,
-                            valid_indices[start_frame:end_frame],
-                            segments_list,
-                            segments_list_m,
-                        )
-                        break
+            for run in np.split(valid_indices, split_at):
+                segments_list = segment_data(data, run, segments_list, segments_list_m)
 
             sequence_save_dir = osp.join(
                 save_dir, mint_data.subdataset_path, mint_data.subject
@@ -566,7 +541,7 @@ def segment_data(
     ]
 
     if segments == []:
-        return []
+        return segments_list
 
     # Discard the last segment if its length is less than segment_length
     if len(segments[-1]) < segment_length:
