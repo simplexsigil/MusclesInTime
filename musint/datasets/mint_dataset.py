@@ -76,7 +76,7 @@ class MintData:
     def get_muscle_activations(
         self,
         time_window: Tuple[float, float] = None,
-        target_fps=20,
+        target_fps=None,
         rolling_average=False,
         target_frame_count=None,
         as_numpy=False,
@@ -86,14 +86,28 @@ class MintData:
 
         Parameters:
         time_window (Tuple[float, float]): The start and end times for the window
-        target_fps (float): The target frames per second for resampling
-        rolling_average (bool): Whether to apply a rolling average
+        target_fps (float): Resample like get_forces and get_grf, including their
+            gap check. Omit to keep the original timestamps.
+        rolling_average (bool): Average over one frame interval before resampling.
+            Defaults to 20 fps if no rate is given.
+        target_frame_count (int): Select this many nearest samples across the
+            window instead of applying target_fps or rolling_average.
 
         Returns:
         np.ndarray/pd.DataFrame: The resampled values as a numpy array or a dataframe
         """
         if time_window is None:
             time_window = (self.start_time, self.end_time)
+
+        if target_frame_count is None and (target_fps is not None or rolling_average):
+            return trim_mint_dataframe(
+                self.muscle_activations,
+                time_window,
+                target_fps=20 if target_fps is None else target_fps,
+                rolling_average=rolling_average,
+                target_frame_count=None,
+                as_numpy=as_numpy,
+            )
 
         return trim_mint_dataframe_v2(
             self.muscle_activations,
