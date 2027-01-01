@@ -27,29 +27,29 @@ def trim_mint_dataframe(
     Returns:
     np.ndarray: The resampled values as a numpy array or a dataframe
     """
-    # ms of resampling depending on the fps
-    resampling_ms = 1000 / target_fps
+    if not np.isfinite(target_fps) or target_fps <= 0:
+        raise ValueError("target_fps must be finite and positive")
 
     # trim the dataframe to the time window
     filtered_df = df[df.index.to_series().between(time_window[0], time_window[1], inclusive="both")]
+
+    if filtered_df.index.empty:
+        return filtered_df.values if as_numpy else filtered_df
 
     # check for a gap in the indices which resemble float timestamps
     differences = filtered_df.index.to_series().diff()
     if any(differences > max_frame_gap):  # This is the expected gap given that the MinT dataset is sampled at 50Hz.
         raise ValueError(f"Found a gap in the timestamps larger than {max_frame_gap:.2f}s")
 
-    # convert to datetime
-    filtered_df.index = pd.to_datetime(filtered_df.index, unit="s")
+    # Work in frame units (one pandas second per target frame). This keeps
+    # each bin on the absolute frame grid even for rates such as 30 and 60 Hz.
+    filtered_df.index = pd.to_datetime(filtered_df.index * target_fps, unit="s")
 
     if rolling_average:
-        # rolling average with 50ms window
-        filtered_df = filtered_df.rolling(f"{resampling_ms}ms").mean()
+        filtered_df = filtered_df.rolling("1s").mean()
 
-    # resample to 50ms
-    filtered_df = filtered_df.resample(f"{resampling_ms}ms").nearest()
-
-    # convert back to timestamp
-    filtered_df.index = (filtered_df.index - EPOCH) / pd.Timedelta("1s")
+    filtered_df = filtered_df.resample("1s").nearest()
+    filtered_df.index = (filtered_df.index - EPOCH) / pd.Timedelta("1s") / target_fps
 
     if target_frame_count is not None:
         # trim to target_frame_count
