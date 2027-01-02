@@ -2,6 +2,7 @@ import argparse
 import ast
 import os
 import os.path as osp
+from functools import lru_cache
 from typing import Tuple
 
 import numpy as np
@@ -21,6 +22,22 @@ from musint.utils.metadata_utils import (
     concatenate_mint_metadata,
     load_pkl_file,
 )
+
+
+@lru_cache(maxsize=1)
+def _humanml3d_index():
+    """Index the bundled mapping lazily, independently of the user's MinT data."""
+    csv_path = osp.join(osp.dirname(osp.realpath(__file__)), "humanml3d_index.csv")
+    df = pd.read_csv(csv_path)
+    names = df["new_name"].values
+    by_source = {}
+    by_name = {}
+    for i, (path, name, start, end) in enumerate(
+        zip(df["source_path"].values, names, df["start_frame"].values, df["end_frame"].values)
+    ):
+        by_source.setdefault(path, []).append(i)
+        by_name.setdefault(name, (path, start, end))
+    return names, by_source, by_name
 
 
 class MintData:
@@ -232,12 +249,9 @@ class MintData:
         """
         Get the humanml3d names of the sample
         """
-        csv_path = osp.join(os.path.dirname(os.path.realpath(__file__)), "humanml3d_index.csv")
-        df = pd.read_csv(csv_path)
-
-        humanml3d_names = df[df["source_path"] == self.humanml3d_source_path]["new_name"].values
-
-        return humanml3d_names
+        names, by_source, _ = _humanml3d_index()
+        # Return a separate array so changes to one sample cannot affect others.
+        return names.take(by_source.get(self.humanml3d_source_path, []))
 
     def __repr__(self):
         attributes = [
@@ -415,25 +429,22 @@ class MintDataset(data.Dataset):
         MintData: The sample
         (Tuple[float, float]): The start and end times of the sample if as_time is True else the start and end frames of the HumanML3D sample
         """
-        csv_path = osp.join(os.path.dirname(os.path.realpath(__file__)), "humanml3d_index.csv")
-        df = pd.read_csv(csv_path)
-
         if not humanml3d_name.endswith(".npy"):
             humanml3d_name = humanml3d_name + ".npy"
 
         if humanml3d_name.startswith("M"):
             humanml3d_name = humanml3d_name[1:]
 
-        if humanml3d_name not in df["new_name"].values:
+        _, _, by_name = _humanml3d_index()
+        if humanml3d_name not in by_name:
             raise ValueError(f"No sample found with humanml3d_name: {humanml3d_name}")
 
-        row = df[df["new_name"] == humanml3d_name]
-        source_path = row["source_path"].values[0]
+        source_path, start, end = by_name[humanml3d_name]
 
         subject = source_path.split("/")[3]
         sequence = source_path.split("/")[4].replace(".npy", "")
 
-        frames = (row["start_frame"].values[0], row["end_frame"].values[0])
+        frames = (start, end)
 
         frame_times = (
             frame_to_time(frames[0], 20.0),
